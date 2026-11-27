@@ -127,14 +127,14 @@ def render_event_landing(request, event):
         'formSubGuest': _('A couple fields, we will follow up with confirmation.'),
         'doneSubTemplate': _('Thanks! Confirmation will be sent to {email}.'),
         'doneStepsStartup': [
-            _('We review applications manually, usually 24–48 hours.'),
+            _('We review applications manually.'),
             _('Approved: we email a payment link for participation ({price} {currency}).').format(
                 price=price, currency=event.currency,
             ),
             _('Paid: your pitch slot is locked in. Prepare your 3-minute pitch.'),
         ],
         'doneStepsGuest': [
-            _('We review applications manually, usually 24–48 hours.'),
+            _('We review applications manually.'),
             _('We email you a confirmation with all the evening details.'),
             _('Confirmed, add it to your calendar. See you on {date}.').format(date=event_date),
         ],
@@ -144,7 +144,7 @@ def render_event_landing(request, event):
     if event.landing_page == Event.LANDING_WOMEN:
         # PizzaPitch Women is free for everyone, no payment step after approval.
         i18n_strings['doneStepsStartup'] = [
-            _('We review applications manually, usually 24–48 hours.'),
+            _('We review applications manually.'),
             _('Selected: your team is in the semifinal. We email you all the details.'),
             _('Prepare your pitch: 5 minutes + 5 minutes of Q&A.'),
         ]
@@ -154,7 +154,7 @@ def render_event_landing(request, event):
     elif event.startup_price <= 0:
         # Standard landing page, but this event's startup track is free — no payment step.
         i18n_strings['doneStepsStartup'] = [
-            _('We review applications manually, usually 24–48 hours.'),
+            _('We review applications manually.'),
             _('Approved: we email you all the evening details.'),
             _('Confirmed, your pitch slot is locked in. Prepare your 3-minute pitch.'),
         ]

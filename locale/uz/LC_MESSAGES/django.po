@@ -443,11 +443,11 @@ msgstr "Startapim bilan qanday qatnaşaman?"
 
 #: .\events\templates\between.html:50
 msgid ""
-"When registration is open, you apply through the site. We review manually "
-"and reply by email within 24–48 hours."
+"When registration is open, you apply through the site. We review "
+"applications manually."
 msgstr ""
 "Röyxatdan ötiş oçiq bölganda, sayt orqali ariza topşirasiz. Biz qölda körib "
-"çiqamiz va 24–48 soat içida email orqali javob beramiz."
+"çiqamiz."
 
 #: .\events\templates\between.html:51 .\events\templates\index.html:64
 msgid "How much does it cost?"
@@ -1306,8 +1306,8 @@ msgid "Thanks! Confirmation will be sent to {email}."
 msgstr "Rahmat! Tasdiqlaş {email} ga yuboriladi."
 
 #: .\events\views.py:112 .\events\views.py:119 .\events\views.py:129
-msgid "We review applications manually, usually 24–48 hours."
-msgstr "Arizalarni qölda körib çiqamiz, odatda 24–48 soat içida."
+msgid "We review applications manually."
+msgstr "Arizalarni qölda körib çiqamiz."
 
 #: .\events\views.py:113
 #, python-brace-format

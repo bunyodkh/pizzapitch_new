@@ -281,11 +281,10 @@ msgid "How do I get in with my startup?"
 msgstr "Как попасть со своим стартапом?"
 
 msgid ""
-"When registration is open, you apply through the site. We review manually "
-"and reply by email within 24–48 hours."
+"When registration is open, you apply through the site. We review "
+"applications manually."
 msgstr ""
-"Когда регистрация открыта, подаёте заявку через сайт. Мы смотрим её вручную "
-"и отвечаем на email в течение 24–48 часов."
+"Когда регистрация открыта, подаёте заявку через сайт. Мы смотрим её вручную."
 
 msgid "How much does it cost?"
 msgstr "Сколько стоит участие?"
@@ -753,8 +752,8 @@ msgstr "Пара полей, и мы вернёмся с подтвержден�
 msgid "Thanks! Confirmation will be sent to {email}."
 msgstr "Спасибо! Подтверждение придёт на {email}."
 
-msgid "We review applications manually, usually 24–48 hours."
-msgstr "Проверяем заявку вручную, обычно 24–48 часов."
+msgid "We review applications manually."
+msgstr "Проверяем заявку вручную."
 
 #, python-brace-format
 msgid ""
