@@ -80,7 +80,9 @@ def event_jsonld(event):
 
 @require_GET
 def index(request):
-    event = current_event()
+    # The site root shows only an event explicitly flagged "Show on homepage".
+    # (current_event()'s soonest-active fallback would leak unflagged events here.)
+    event = Event.objects.filter(is_active=True, show_on_homepage=True).order_by('date', 'time').first()
     if event is None:
         notify_i18n = {
             'invalidEmail': _('Enter a valid email'),
