@@ -2,7 +2,7 @@ from django.contrib import admin
 from modeltranslation.admin import TranslationAdmin
 from unfold.admin import ModelAdmin, TabularInline
 
-from .models import Application, Event, Expert, Partner, PartnerInquiry, Subscriber
+from .models import Application, BotSession, Event, Expert, Partner, PartnerInquiry, Subscriber
 
 
 class ApplicationInline(TabularInline):
@@ -72,3 +72,29 @@ class SubscriberAdmin(ModelAdmin):
     list_display = ('email', 'created_at')
     search_fields = ('email',)
     readonly_fields = ('created_at',)
+
+
+@admin.register(BotSession)
+class BotSessionAdmin(ModelAdmin):
+    """Profiles collected by the Telegram registration bot (phone, name, email, ...).
+
+    Separate from Application: deleting a person's applications does not delete
+    their bot profile. Delete the profile here to make the bot ask for everything again.
+    """
+
+    list_display = ('chat_id', 'profile_name', 'profile_phone', 'profile_telegram', 'lang', 'step', 'updated_at')
+    search_fields = ('chat_id', 'data')
+    readonly_fields = ('chat_id', 'updated_at')
+
+    @admin.display(description='Name')
+    def profile_name(self, obj):
+        return obj.data.get('name', '')
+
+    @admin.display(description='Phone')
+    def profile_phone(self, obj):
+        return obj.data.get('phone', '')
+
+    @admin.display(description='Telegram')
+    def profile_telegram(self, obj):
+        return obj.data.get('telegram', '')
+

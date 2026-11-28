@@ -223,5 +223,9 @@ class BotSession(models.Model):
     data = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        verbose_name = 'Telegram bot profile'
+        verbose_name_plural = 'Telegram bot profiles'
+
     def __str__(self):
         return f'{self.chat_id} @ {self.step}'
