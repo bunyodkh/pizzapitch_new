@@ -208,3 +208,20 @@ class Subscriber(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class BotSession(models.Model):
+    """Where a Telegram user is in the registration conversation with the bot.
+
+    One row per private chat. `data` holds the answers collected so far; the
+    finished Application is created once the last step is answered.
+    """
+
+    chat_id = models.BigIntegerField(unique=True)
+    lang = models.CharField(max_length=2, default='ru')
+    step = models.CharField(max_length=30, default='lang')
+    data = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'{self.chat_id} @ {self.step}'

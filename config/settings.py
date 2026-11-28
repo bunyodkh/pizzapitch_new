@@ -267,3 +267,11 @@ LOGGING = {
         },
     },
 }
+
+
+# Registration bot (events/tg_bot.py) — a SEPARATE bot from the notification
+# one above while it is being tested. Telegram pushes updates to /tg/webhook/;
+# TELEGRAM_WEBHOOK_SECRET is echoed back in a header so only Telegram can call it.
+# Register the webhook with: python manage.py set_tg_webhook
+TELEGRAM_REGISTRATION_BOT_TOKEN = os.environ.get('TELEGRAM_REGISTRATION_BOT_TOKEN', '')
+TELEGRAM_WEBHOOK_SECRET = os.environ.get('TELEGRAM_WEBHOOK_SECRET', '')

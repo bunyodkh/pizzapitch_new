@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path('', views.index, name='index'),
     path('apply/', views.apply, name='apply'),
+    path('tg/webhook/', views.tg_webhook, name='tg_webhook'),
     path('consent/', views.consent, name='consent'),
     path('subscribe/', views.subscribe, name='subscribe'),
     path('partners/inquiry/', views.partner_inquiry, name='partner_inquiry'),

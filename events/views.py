@@ -1,5 +1,7 @@
 import csv
+import hmac
 import json
+import logging
 import threading
 from datetime import datetime, timedelta
 
@@ -16,10 +18,13 @@ from django.urls import reverse
 from django.utils.dateformat import format as format_date
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .forms import EventForm, ExpertForm, PartnerForm, TeamAuthenticationForm
 from .models import Application, Event, Expert, Partner, PartnerInquiry, Subscriber
+from .tg_bot import handle_update
 from .telegram_notify import (
     notify_new_application_telegram,
     notify_new_partner_inquiry_telegram,
@@ -714,3 +719,20 @@ def contacts_export_excel(request):
     """Excel export of the currently filtered contact list."""
     *_unused, rows = _contact_rows(request)
     return _xlsx_response('contacts.xlsx', _CONTACT_EXPORT_HEADERS, [_contact_export_row(row) for row in rows])
+
+
+@csrf_exempt
+@require_POST
+def tg_webhook(request):
+    """Telegram → bot updates. Telegram echoes the secret we gave setWebhook in this header."""
+    secret = settings.TELEGRAM_WEBHOOK_SECRET
+    if not secret or not hmac.compare_digest(
+        request.headers.get('X-Telegram-Bot-Api-Secret-Token', ''), secret,
+    ):
+        return HttpResponse(status=403)
+    try:
+        handle_update(json.loads(request.body))
+    except Exception:
+        # Always 200: otherwise Telegram retries the same broken update forever.
+        logging.getLogger(__name__).exception('Telegram bot update failed')
+    return HttpResponse('ok')
