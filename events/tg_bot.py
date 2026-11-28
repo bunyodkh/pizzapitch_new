@@ -8,8 +8,11 @@ import logging
 import re
 import threading
 
+import html
+
 import requests
 from django.conf import settings
+from django.utils import translation
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
@@ -53,6 +56,23 @@ TEXTS = {
         'closed': 'Регистрация на этот формат сейчас закрыта.',
         'done': '✅ Заявка принята! Команда PizzaPitch свяжется с вами.',
         'text_only': 'Пожалуйста, ответьте текстом.',
+        'register_btn': '✅ Зарегистрироваться',
+        'when': 'Когда',
+        'where': 'Где',
+        'price': 'Участие',
+        'startup_word': 'стартап',
+        'guest_word': 'гость',
+        'free': 'бесплатно',
+        'already': 'Вы уже подали заявку на это мероприятие ({kind}). Команда свяжется с вами.',
+        'events_intro': 'Открытые мероприятия 👇 Нажмите «Зарегистрироваться» под нужным.',
+        'profile_hdr': '👤 Ваш профиль',
+        'f_name': 'Имя', 'f_email': 'Email', 'f_phone': 'Телефон', 'f_tg': 'Telegram',
+        'profile_hint': 'Нажмите, чтобы изменить:',
+        'btn_profile': '👤 Мой профиль',
+        'btn_events': '📅 Мероприятия',
+        'btn_lang': '🌐 Язык',
+        'saved': '✅ Сохранено.',
+        'ask_name_new': 'Давайте познакомимся. Как вас зовут?',
         'restart': 'Чтобы начать заново, отправьте /start.',
     },
     'uz': {
@@ -84,6 +104,23 @@ TEXTS = {
         'closed': "Bu format uchun ro'yxatdan o'tish hozir yopiq.",
         'done': "✅ Ariza qabul qilindi! PizzaPitch jamoasi siz bilan bog'lanadi.",
         'text_only': 'Iltimos, matn bilan javob bering.',
+        'register_btn': "✅ Ro'yxatdan o'tish",
+        'when': 'Qachon',
+        'where': 'Qayerda',
+        'price': 'Ishtirok',
+        'startup_word': 'startap',
+        'guest_word': 'mehmon',
+        'free': 'bepul',
+        'already': "Siz bu tadbirga allaqachon ariza topshirgansiz ({kind}). Jamoa siz bilan bog'lanadi.",
+        'events_intro': "Ochiq tadbirlar 👇 Kerakli tadbir ostidagi «Ro'yxatdan o'tish» tugmasini bosing.",
+        'profile_hdr': '👤 Profilingiz',
+        'f_name': 'Ism', 'f_email': 'Email', 'f_phone': 'Telefon', 'f_tg': 'Telegram',
+        'profile_hint': "O'zgartirish uchun bosing:",
+        'btn_profile': '👤 Mening profilim',
+        'btn_events': '📅 Tadbirlar',
+        'btn_lang': '🌐 Til',
+        'saved': '✅ Saqlandi.',
+        'ask_name_new': 'Tanishib olaylik. Ismingiz?',
         'restart': "Qaytadan boshlash uchun /start yuboring.",
     },
     'en': {
@@ -115,6 +152,23 @@ TEXTS = {
         'closed': 'Registration for this format is closed right now.',
         'done': '✅ Application received! The PizzaPitch team will contact you.',
         'text_only': 'Please reply with text.',
+        'register_btn': '✅ Register',
+        'when': 'When',
+        'where': 'Where',
+        'price': 'Price',
+        'startup_word': 'startup',
+        'guest_word': 'guest',
+        'free': 'free',
+        'already': 'You have already applied to this event ({kind}). The team will contact you.',
+        'events_intro': 'Open events 👇 Tap "Register" under the one you want.',
+        'profile_hdr': '👤 Your profile',
+        'f_name': 'Name', 'f_email': 'Email', 'f_phone': 'Phone', 'f_tg': 'Telegram',
+        'profile_hint': 'Tap to change:',
+        'btn_profile': '👤 My profile',
+        'btn_events': '📅 Events',
+        'btn_lang': '🌐 Language',
+        'saved': '✅ Saved.',
+        'ask_name_new': "Let's get acquainted. What is your name?",
         'restart': 'Send /start to begin again.',
     },
 }
@@ -178,23 +232,156 @@ def _ask_phone(session, chat_id):
     _send(chat_id, _t(session, 'ask_phone'), markup)
 
 
+PROFILE_KEYS = ('phone', 'name', 'email', 'telegram', 'lang_set')
+
+LANG_PICKER = _inline([[('🇷🇺 Русский', 'lang:ru'), ("🇺🇿 O'zbekcha", 'lang:uz'), ('🇬🇧 English', 'lang:en')]])
+
+
+def _show_profile(session, chat_id):
+    d = session.data
+    dash = '—'
+    text = (
+        f'{_t(session, "profile_hdr")}\n\n'
+        f'{_t(session, "f_name")}: {d.get("name") or dash}\n'
+        f'{_t(session, "f_email")}: {d.get("email") or dash}\n'
+        f'{_t(session, "f_phone")}: {d.get("phone") or dash}\n'
+        f'{_t(session, "f_tg")}: {d.get("telegram") or dash}\n\n'
+        f'{_t(session, "profile_hint")}'
+    )
+    markup = _inline([
+        [(_t(session, 'f_name'), 'edit:name'), (_t(session, 'f_email'), 'edit:email')],
+        [(_t(session, 'f_phone'), 'edit:phone'), (_t(session, 'f_tg'), 'edit:tg')],
+        [(_t(session, 'btn_lang'), 'edit:lang'), (_t(session, 'btn_events'), 'events')],
+    ])
+    _send(chat_id, text, markup)
+
+
+def _continue(session, chat_id):
+    """Ask for whatever profile detail is still missing; once complete, show events."""
+    d = session.data
+    if not d.get('lang_set'):
+        session.step = 'lang'
+        session.save()
+        _send(chat_id, TEXTS['ru']['pick_lang'], LANG_PICKER)
+    elif not d.get('phone'):
+        _ask_phone(session, chat_id)
+    elif not d.get('name'):
+        session.step = 'p_name'
+        session.save()
+        _send(chat_id, _t(session, 'ask_name_new'))
+    elif not d.get('email'):
+        session.step = 'p_email'
+        session.save()
+        _send(chat_id, _t(session, 'ask_email'))
+    elif not d.get('telegram'):
+        session.step = 'p_tg'
+        session.save()
+        _send(chat_id, _t(session, 'ask_tg'))
+    else:
+        _ask_event(session, chat_id)
+
+
+def _saved(session, chat_id):
+    """After a profile field is saved: back to the profile if it was an edit, else keep onboarding."""
+    editing = session.data.pop('edit', False)
+    session.save()
+    if editing:
+        _send(chat_id, _t(session, 'saved'), {'remove_keyboard': True})
+        _show_profile(session, chat_id)
+    else:
+        _continue(session, chat_id)
+
+
+def _begin_questions(session, chat_id):
+    """Event-specific questions only: who they are is already in the profile."""
+    if session.data.get('type') == Application.STARTUP:
+        session.step = 'project'
+        session.save()
+        _send(chat_id, _t(session, 'ask_project'))
+    else:
+        session.step = 'company'
+        session.save()
+        _send(chat_id, _t(session, 'ask_company'))
+
+
+def _event_card(event, lang):
+    """Caption for an event card, in the user's language (fields are modeltranslated)."""
+    T = TEXTS[lang]
+    with translation.override(lang):
+        title = event.title
+        tagline = event.tagline
+        description = event.description
+        place = event.place
+        city = event.city
+    lines = [f'<b>{html.escape(title)}</b>']
+    if tagline:
+        lines.append(f'<i>{html.escape(tagline)}</i>')
+    lines.append('')
+    lines.append(f'📅 <b>{T["when"]}:</b> {event.date:%d.%m.%Y}, {event.time:%H:%M}')
+    where = html.escape(', '.join(x for x in (place, city) if x))
+    if event.location_url:
+        where = f'<a href="{html.escape(event.location_url)}">{where}</a>'
+    lines.append(f'📍 <b>{T["where"]}:</b> {where}')
+    prices = []
+    if event.startup_registration_open:
+        prices.append(f'{T["startup_word"]}: ' + (f'{event.startup_price:.0f} {event.currency}' if event.startup_price > 0 else T['free']))
+    if event.guest_registration_open:
+        prices.append(f'{T["guest_word"]}: ' + (f'{event.guest_price:.0f} {event.currency}' if event.guest_price > 0 else T['free']))
+    if prices:
+        lines.append(f'💰 <b>{T["price"]}:</b> ' + ' · '.join(prices))
+    if description:
+        short = description.strip()
+        if len(short) > 350:
+            short = short[:350].rsplit(' ', 1)[0] + '…'
+        lines.append('')
+        lines.append(html.escape(short))
+    return '\n'.join(lines)
+
+
+def _send_event_card(chat_id, event, session):
+    caption = _event_card(event, session.lang)
+    markup = _inline([[(_t(session, 'register_btn'), f'ev:{event.id}')]])
+    if event.hero_photo:
+        resp = _api(
+            'sendPhoto', chat_id=chat_id, photo=settings.SITE_URL + event.hero_photo.url,
+            caption=caption[:1024], parse_mode='HTML', reply_markup=markup,
+        )
+        if resp is not None and resp.ok:
+            return
+    # No photo, or Telegram couldn't fetch it — fall back to plain text.
+    _api(
+        'sendMessage', chat_id=chat_id, text=caption, parse_mode='HTML',
+        disable_web_page_preview=True, reply_markup=markup,
+    )
+
+
 def _ask_event(session, chat_id):
+    """Always show the event card(s), even for a single event, so the user knows
+    exactly what they're registering for before any question is asked."""
     events = _open_events()
-    remove_kb = {'remove_keyboard': True}
     if not events:
-        _send(chat_id, _t(session, 'no_event'), remove_kb)
+        _send(chat_id, _t(session, 'no_event'), {'remove_keyboard': True})
         session.step = 'lang'
         session.save()
         return
-    if len(events) == 1:
-        session.data['event_id'] = events[0].id
-        _ask_type(session, chat_id, events[0])
-        return
     session.step = 'event'
     session.save()
-    _send(chat_id, _t(session, 'pick_event'), remove_kb)
-    rows = [[(e.tagline or e.title, f'ev:{e.id}')] for e in events]
-    _send(chat_id, '👇', _inline(rows))
+    _send(chat_id, _t(session, 'events_intro'), _inline([[(_t(session, 'btn_profile'), 'profile')]]))
+    for event in events:
+        _send_event_card(chat_id, event, session)
+
+
+def _already_applied(session, chat_id, event, kind):
+    """Tell the user (and return True) if this phone already has a live application for the event."""
+    phone = session.data.get('phone')
+    if not phone:
+        return False
+    if Application.objects.filter(event=event, applicant_type=kind, phone=phone).exclude(
+        status=Application.STATUS_REJECTED,
+    ).exists():
+        _send(chat_id, _t(session, 'already', kind=_t(session, f'{kind}_word')))
+        return True
+    return False
 
 
 def _ask_type(session, chat_id, event):
@@ -203,9 +390,16 @@ def _ask_type(session, chat_id, event):
         buttons.append((_t(session, 'startup'), 'type:startup'))
     if event.guest_registration_open:
         buttons.append((_t(session, 'guest'), 'type:guest'))
+    if len(buttons) == 1:
+        kind = buttons[0][1].split(':', 1)[1]
+        if _already_applied(session, chat_id, event, kind):
+            return
+        session.data['type'] = kind
+        _begin_questions(session, chat_id)
+        return
     session.step = 'type'
     session.save()
-    _send(chat_id, f'🎟️ {event.title}\n\n{_t(session, "pick_type")}', _inline([buttons]))
+    _send(chat_id, _t(session, 'pick_type'), _inline([buttons]))
 
 
 def _ask_consent(session, chat_id):
@@ -213,16 +407,6 @@ def _ask_consent(session, chat_id):
     session.save()
     url = f'{settings.SITE_URL}/consent/'
     _send(chat_id, _t(session, 'consent', url=url), _inline([[(_t(session, 'agree'), 'consent:yes')]]))
-
-
-def _after_type_questions(session, chat_id):
-    """Telegram handle comes for free from the account; only ask if missing."""
-    if session.data.get('telegram'):
-        _ask_consent(session, chat_id)
-    else:
-        session.step = 'tg'
-        session.save()
-        _send(chat_id, _t(session, 'ask_tg'))
 
 
 def _finish(session, chat_id):
@@ -263,7 +447,7 @@ def _finish(session, chat_id):
     )
     threading.Thread(target=notify_new_application_telegram, args=(application,), daemon=True).start()
     session.step = 'done'
-    session.data = {'phone': d.get('phone', ''), 'telegram': d.get('telegram', '')}
+    session.data = {k: d[k] for k in PROFILE_KEYS if k in d}
     session.save()
     _send(chat_id, _t(session, 'done') + '\n\n' + _t(session, 'restart'), {'remove_keyboard': True})
 
@@ -293,26 +477,60 @@ def handle_update(update):
 def _on_input(chat_id, user, text='', contact=None, callback=None):
     session, _created = BotSession.objects.get_or_create(chat_id=chat_id)
 
+    def remember_username():
+        username = user.get('username')
+        if username and not session.data.get('telegram'):
+            session.data['telegram'] = f'@{username}'
+
+    # Commands and buttons that work at any time, with or without an event.
+    if text.startswith('/lang'):
+        _send(chat_id, TEXTS['ru']['pick_lang'], LANG_PICKER)
+        return
+
     if text.startswith('/start'):
-        phone, tg = session.data.get('phone', ''), session.data.get('telegram', '')
-        session.data = {'phone': phone, 'telegram': tg}
-        session.step = 'lang'
+        # The profile survives a restart; registration answers do not.
+        session.data = {k: v for k, v in session.data.items() if k in PROFILE_KEYS}
+        remember_username()
         session.save()
-        _send(chat_id, TEXTS['ru']['pick_lang'], _inline([[('🇷🇺 Русский', 'lang:ru'), ("🇺🇿 O'zbekcha", 'lang:uz'), ('🇬🇧 English', 'lang:en')]]))
+        _continue(session, chat_id)
+        return
+
+    if text.startswith('/profile') or callback == 'profile':
+        session.data.pop('edit', None)
+        session.step = 'idle'
+        session.save()
+        _show_profile(session, chat_id)
+        return
+
+    if callback == 'events':
+        remember_username()
+        session.data.pop('edit', None)
+        session.save()
+        _continue(session, chat_id)
+        return
+
+    if callback and callback.startswith('edit:'):
+        field = callback.split(':', 1)[1]
+        session.data['edit'] = True
+        if field == 'lang':
+            session.save()
+            _send(chat_id, TEXTS['ru']['pick_lang'], LANG_PICKER)
+        elif field == 'phone':
+            _ask_phone(session, chat_id)
+        elif field in ('name', 'email', 'tg'):
+            session.step = f'p_{field}'
+            session.save()
+            _send(chat_id, _t(session, {'name': 'ask_name', 'email': 'ask_email', 'tg': 'ask_tg'}[field]))
         return
 
     if callback and callback.startswith('lang:'):
         lang = callback.split(':', 1)[1]
         if lang in TEXTS:
             session.lang = lang
-            username = user.get('username')
-            if username and not session.data.get('telegram'):
-                session.data['telegram'] = f'@{username}'
+            session.data['lang_set'] = True
+            remember_username()
             session.save()
-            if session.data.get('phone'):
-                _ask_event(session, chat_id)
-            else:
-                _ask_phone(session, chat_id)
+            _saved(session, chat_id)
         return
 
     step = session.step
@@ -329,8 +547,9 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
             _send(chat_id, _t(session, 'phone_bad'))
             return
         session.data['phone'] = phone
+        remember_username()
         session.save()
-        _ask_event(session, chat_id)
+        _saved(session, chat_id)
         return
 
     if step == 'event' and callback and callback.startswith('ev:'):
@@ -342,11 +561,10 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
 
     if step == 'type' and callback and callback.startswith('type:'):
         kind = callback.split(':', 1)[1]
-        if kind in (Application.STARTUP, Application.GUEST):
+        event = Event.objects.filter(pk=session.data.get('event_id')).first()
+        if kind in (Application.STARTUP, Application.GUEST) and event and not _already_applied(session, chat_id, event, kind):
             session.data['type'] = kind
-            session.step = 'name'
-            session.save()
-            _send(chat_id, _t(session, 'ask_name'))
+            _begin_questions(session, chat_id)
         return
 
     if step == 'consent':
@@ -365,33 +583,29 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
 
     # Everything below is a free-text answer.
     if not text:
-        if step in ('name', 'email', 'project', 'link', 'pitch', 'company', 'why', 'tg'):
+        if step in ('p_name', 'p_email', 'p_tg', 'project', 'link', 'pitch', 'company', 'why'):
             _send(chat_id, _t(session, 'text_only'))
         else:
             _send(chat_id, _t(session, 'restart'))
         return
 
-    kind = session.data.get('type')
-    if step == 'name':
+    if step == 'p_name':
         session.data['name'] = text[:150]
-        session.step = 'email'
         session.save()
-        _send(chat_id, _t(session, 'ask_email'))
-    elif step == 'email':
+        _saved(session, chat_id)
+    elif step == 'p_email':
         try:
             validate_email(text)
         except ValidationError:
             _send(chat_id, _t(session, 'email_bad'))
             return
         session.data['email'] = text
-        if kind == Application.STARTUP:
-            session.step = 'project'
-            session.save()
-            _send(chat_id, _t(session, 'ask_project'))
-        else:
-            session.step = 'company'
-            session.save()
-            _send(chat_id, _t(session, 'ask_company'))
+        session.save()
+        _saved(session, chat_id)
+    elif step == 'p_tg':
+        session.data['telegram'] = text[:100] if text.startswith('@') else f'@{text[:99]}'
+        session.save()
+        _saved(session, chat_id)
     elif step == 'project':
         session.data['project'] = text[:150]
         session.step = 'link'
@@ -408,7 +622,7 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
     elif step == 'pitch':
         session.data['pitch'] = text
         session.save()
-        _after_type_questions(session, chat_id)
+        _ask_consent(session, chat_id)
     elif step == 'company':
         session.data['company'] = text[:150]
         session.step = 'why'
@@ -416,10 +630,6 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         _send(chat_id, _t(session, 'ask_why'))
     elif step == 'why':
         session.data['why'] = text
-        session.save()
-        _after_type_questions(session, chat_id)
-    elif step == 'tg':
-        session.data['telegram'] = text[:100] if text.startswith('@') else f'@{text[:99]}'
         session.save()
         _ask_consent(session, chat_id)
     else:

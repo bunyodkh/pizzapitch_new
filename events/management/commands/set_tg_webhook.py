@@ -21,4 +21,10 @@ class Command(BaseCommand):
                 secret_token=settings.TELEGRAM_WEBHOOK_SECRET,
                 allowed_updates=['message', 'callback_query'],
             )
+        if not opts['delete']:
+            _api('setMyCommands', commands=[
+                {'command': 'start', 'description': 'Events / Мероприятия / Tadbirlar'},
+                {'command': 'profile', 'description': 'My profile / Профиль / Profil'},
+                {'command': 'lang', 'description': 'Language / Язык / Til'},
+            ])
         self.stdout.write(resp.text if resp is not None else 'request failed')
