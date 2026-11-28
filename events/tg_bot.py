@@ -73,6 +73,11 @@ TEXTS = {
         'btn_lang': '🌐 Язык',
         'saved': '✅ Сохранено.',
         'ask_name_new': 'Давайте познакомимся. Как вас зовут?',
+        'edit_name': 'Ваше имя: {v}\n\nЧтобы изменить, отправьте новое имя.',
+        'edit_email': 'Ваш email: {v}\n\nЧтобы изменить, отправьте новый email.',
+        'edit_tg': 'Ваш Telegram: {v}\n\nЧтобы изменить, отправьте новый @username.',
+        'edit_phone': 'Ваш телефон: {v}\n\nЧтобы изменить, нажмите «Поделиться номером» ниже.',
+        'cancel': '↩️ Отмена',
         'restart': 'Чтобы начать заново, отправьте /start.',
     },
     'uz': {
@@ -121,6 +126,11 @@ TEXTS = {
         'btn_lang': '🌐 Til',
         'saved': '✅ Saqlandi.',
         'ask_name_new': 'Tanishib olaylik. Ismingiz?',
+        'edit_name': "Ismingiz: {v}\n\nO'zgartirish uchun yangi ismni yuboring.",
+        'edit_email': "Emailingiz: {v}\n\nO'zgartirish uchun yangi emailni yuboring.",
+        'edit_tg': "Telegramingiz: {v}\n\nO'zgartirish uchun yangi @username yuboring.",
+        'edit_phone': "Telefoningiz: {v}\n\nO'zgartirish uchun pastdagi «Raqamni yuborish» tugmasini bosing.",
+        'cancel': '↩️ Bekor qilish',
         'restart': "Qaytadan boshlash uchun /start yuboring.",
     },
     'en': {
@@ -169,6 +179,11 @@ TEXTS = {
         'btn_lang': '🌐 Language',
         'saved': '✅ Saved.',
         'ask_name_new': "Let's get acquainted. What is your name?",
+        'edit_name': 'Your name: {v}\n\nTo change it, send a new name.',
+        'edit_email': 'Your email: {v}\n\nTo change it, send a new email.',
+        'edit_tg': 'Your Telegram: {v}\n\nTo change it, send a new @username.',
+        'edit_phone': 'Your phone: {v}\n\nTo change it, tap "Share my number" below.',
+        'cancel': '↩️ Cancel',
         'restart': 'Send /start to begin again.',
     },
 }
@@ -225,11 +240,14 @@ def _open_events():
 def _ask_phone(session, chat_id):
     session.step = 'phone'
     session.save()
-    markup = {
-        'keyboard': [[{'text': _t(session, 'share_btn'), 'request_contact': True}]],
-        'resize_keyboard': True, 'one_time_keyboard': True,
-    }
-    _send(chat_id, _t(session, 'ask_phone'), markup)
+    keyboard = [[{'text': _t(session, 'share_btn'), 'request_contact': True}]]
+    if session.data.get('edit') and session.data.get('phone'):
+        # Changing an existing number: show the current one and allow backing out.
+        keyboard.append([{'text': _t(session, 'cancel')}])
+        text = _t(session, 'edit_phone', v=session.data['phone'])
+    else:
+        text = _t(session, 'ask_phone')
+    _send(chat_id, text, {'keyboard': keyboard, 'resize_keyboard': True, 'one_time_keyboard': True})
 
 
 PROFILE_KEYS = ('phone', 'name', 'email', 'telegram', 'lang_set')
@@ -509,6 +527,13 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         _continue(session, chat_id)
         return
 
+    if callback == 'edit:cancel':
+        session.data.pop('edit', None)
+        session.step = 'idle'
+        session.save()
+        _show_profile(session, chat_id)
+        return
+
     if callback and callback.startswith('edit:'):
         field = callback.split(':', 1)[1]
         session.data['edit'] = True
@@ -518,9 +543,16 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         elif field == 'phone':
             _ask_phone(session, chat_id)
         elif field in ('name', 'email', 'tg'):
+            key = {'name': 'name', 'email': 'email', 'tg': 'telegram'}[field]
+            current = session.data.get(key)
             session.step = f'p_{field}'
             session.save()
-            _send(chat_id, _t(session, {'name': 'ask_name', 'email': 'ask_email', 'tg': 'ask_tg'}[field]))
+            if current:
+                # Already filled in: show the current value and offer to replace it.
+                _send(chat_id, _t(session, f'edit_{field}', v=current),
+                      _inline([[(_t(session, 'cancel'), 'edit:cancel')]]))
+            else:
+                _send(chat_id, _t(session, {'name': 'ask_name', 'email': 'ask_email', 'tg': 'ask_tg'}[field]))
         return
 
     if callback and callback.startswith('lang:'):
@@ -534,6 +566,14 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         return
 
     step = session.step
+
+    if step == 'phone' and text == _t(session, 'cancel') and session.data.get('edit'):
+        session.data.pop('edit', None)
+        session.step = 'idle'
+        session.save()
+        _send(chat_id, '↩️', {'remove_keyboard': True})
+        _show_profile(session, chat_id)
+        return
 
     if step == 'phone':
         if contact:

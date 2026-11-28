@@ -107,6 +107,27 @@ class BotFlowTests(TestCase):
         # an edit must not start a registration
         self.assertEqual(Application.objects.count(), 0)
 
+    def sent_texts(self):
+        return [c.kwargs.get('text', '') for c in self.api.call_args_list]
+
+    def test_edit_shows_current_value_instead_of_asking_again(self):
+        self.onboard()
+        for field, current in (('email', 'a@b.co'), ('name', 'Alice A'), ('tg', '@alice'), ('phone', '+998901234567')):
+            self.api.reset_mock()
+            self.run_steps(cb('edit:' + field))
+            self.assertTrue(any(current in t and 'To change' in t for t in self.sent_texts()), field)
+
+    def test_cancel_edit_keeps_value_and_leaves_edit_mode(self):
+        self.onboard()
+        self.run_steps(cb('edit:email'), cb('edit:cancel'))
+        s = BotSession.objects.get()
+        self.assertEqual((s.step, s.data['email']), ('idle', 'a@b.co'))
+        self.assertNotIn('edit', s.data)
+        self.run_steps(cb('edit:phone'), msg('↩️ Cancel'))
+        s = BotSession.objects.get()
+        self.assertEqual((s.step, s.data['phone']), ('idle', '+998901234567'))
+        self.assertNotIn('edit', s.data)
+
     def test_edited_profile_is_used_in_next_application(self):
         self.onboard()
         self.run_steps(cb('edit:email'), msg('new@b.co'))
