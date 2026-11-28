@@ -78,6 +78,7 @@ TEXTS = {
         'edit_tg': 'Ваш Telegram: {v}\n\nЧтобы изменить, отправьте новый @username.',
         'edit_phone': 'Ваш телефон: {v}\n\nЧтобы изменить, нажмите «Поделиться номером» ниже.',
         'cancel': '↩️ Отмена',
+        'use_tg': '✅ Использовать {u}',
         'restart': 'Чтобы начать заново, отправьте /start.',
     },
     'uz': {
@@ -131,6 +132,7 @@ TEXTS = {
         'edit_tg': "Telegramingiz: {v}\n\nO'zgartirish uchun yangi @username yuboring.",
         'edit_phone': "Telefoningiz: {v}\n\nO'zgartirish uchun pastdagi «Raqamni yuborish» tugmasini bosing.",
         'cancel': '↩️ Bekor qilish',
+        'use_tg': '✅ {u} ni ishlatish',
         'restart': "Qaytadan boshlash uchun /start yuboring.",
     },
     'en': {
@@ -184,6 +186,7 @@ TEXTS = {
         'edit_tg': 'Your Telegram: {v}\n\nTo change it, send a new @username.',
         'edit_phone': 'Your phone: {v}\n\nTo change it, tap "Share my number" below.',
         'cancel': '↩️ Cancel',
+        'use_tg': '✅ Use {u}',
         'restart': 'Send /start to begin again.',
     },
 }
@@ -255,6 +258,40 @@ PROFILE_KEYS = ('phone', 'name', 'email', 'telegram', 'lang_set')
 LANG_PICKER = _inline([[('🇷🇺 Русский', 'lang:ru'), ("🇺🇿 O'zbekcha", 'lang:uz'), ('🇬🇧 English', 'lang:en')]])
 
 
+def _menu(session):
+    """Always-visible buttons under the input field: no need to remember commands."""
+    return {
+        'keyboard': [[{'text': _t(session, 'btn_events')}, {'text': _t(session, 'btn_profile')}]],
+        'resize_keyboard': True, 'is_persistent': True,
+    }
+
+
+# Menu button labels in every language -> the action they trigger.
+MENU_ACTIONS = {}
+for _lang_texts in TEXTS.values():
+    MENU_ACTIONS[_lang_texts['btn_events']] = 'events'
+    MENU_ACTIONS[_lang_texts['btn_profile']] = 'profile'
+
+
+def _react(chat_id, message_id, emoji):
+    """Put an emoji reaction on a user's message (cheap, friendly feedback)."""
+    if message_id:
+        _api('setMessageReaction', chat_id=chat_id, message_id=message_id,
+             reaction=[{'type': 'emoji', 'emoji': emoji}])
+
+
+def _ack(chat_id, message_id, text):
+    """Replace a question that had buttons with the chosen answer, so the chat stays tidy."""
+    if message_id:
+        _api('editMessageText', chat_id=chat_id, message_id=message_id, text=text,
+             reply_markup={'inline_keyboard': []})
+
+
+def _accept(session, chat_id, message_id):
+    session.data['last_msg'] = message_id
+    _react(chat_id, message_id, '👍')
+
+
 def _show_profile(session, chat_id):
     d = session.data
     dash = '—'
@@ -304,7 +341,7 @@ def _saved(session, chat_id):
     editing = session.data.pop('edit', False)
     session.save()
     if editing:
-        _send(chat_id, _t(session, 'saved'), {'remove_keyboard': True})
+        _send(chat_id, _t(session, 'saved'), _menu(session))
         _show_profile(session, chat_id)
     else:
         _continue(session, chat_id)
@@ -378,13 +415,13 @@ def _ask_event(session, chat_id):
     exactly what they're registering for before any question is asked."""
     events = _open_events()
     if not events:
-        _send(chat_id, _t(session, 'no_event'), {'remove_keyboard': True})
+        _send(chat_id, _t(session, 'no_event'), _menu(session))
         session.step = 'lang'
         session.save()
         return
     session.step = 'event'
     session.save()
-    _send(chat_id, _t(session, 'events_intro'), _inline([[(_t(session, 'btn_profile'), 'profile')]]))
+    _send(chat_id, _t(session, 'events_intro'), _menu(session))
     for event in events:
         _send_event_card(chat_id, event, session)
 
@@ -467,7 +504,8 @@ def _finish(session, chat_id):
     session.step = 'done'
     session.data = {k: d[k] for k in PROFILE_KEYS if k in d}
     session.save()
-    _send(chat_id, _t(session, 'done') + '\n\n' + _t(session, 'restart'), {'remove_keyboard': True})
+    _react(chat_id, d.get('last_msg'), '🎉')
+    _send(chat_id, _t(session, 'done') + '\n\n' + _t(session, 'restart'), _menu(session))
 
 
 # ── update handling ────────────────────────────────────────────────────────
@@ -480,7 +518,7 @@ def handle_update(update):
         chat = msg.get('chat') or {}
         if chat.get('type') != 'private':
             return
-        _on_input(chat['id'], cq.get('from', {}), callback=cq.get('data', ''))
+        _on_input(chat['id'], cq.get('from', {}), callback=cq.get('data', ''), message_id=msg.get('message_id'))
         return
 
     msg = update.get('message')
@@ -488,12 +526,15 @@ def handle_update(update):
         return
     _on_input(
         msg['chat']['id'], msg.get('from', {}),
-        text=(msg.get('text') or '').strip(), contact=msg.get('contact'),
+        text=(msg.get('text') or '').strip(), contact=msg.get('contact'), message_id=msg.get('message_id'),
     )
 
 
-def _on_input(chat_id, user, text='', contact=None, callback=None):
+def _on_input(chat_id, user, text='', contact=None, callback=None, message_id=None):
     session, _created = BotSession.objects.get_or_create(chat_id=chat_id)
+
+    if text in MENU_ACTIONS:  # a tap on the always-visible menu behaves like the inline button
+        callback, text = MENU_ACTIONS[text], ''
 
     def remember_username():
         username = user.get('username')
@@ -528,10 +569,21 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         return
 
     if callback == 'edit:cancel':
+        _ack(chat_id, message_id, _t(session, 'cancel'))
         session.data.pop('edit', None)
         session.step = 'idle'
         session.save()
         _show_profile(session, chat_id)
+        return
+
+    if callback == 'edit:usetg':
+        username = user.get('username')
+        if username:
+            session.data['telegram'] = f'@{username}'
+            session.data['edit'] = True
+            session.save()
+            _ack(chat_id, message_id, '✅ ' + session.data['telegram'])
+            _saved(session, chat_id)
         return
 
     if callback and callback.startswith('edit:'):
@@ -549,8 +601,11 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
             session.save()
             if current:
                 # Already filled in: show the current value and offer to replace it.
-                _send(chat_id, _t(session, f'edit_{field}', v=current),
-                      _inline([[(_t(session, 'cancel'), 'edit:cancel')]]))
+                row = [(_t(session, 'cancel'), 'edit:cancel')]
+                username = user.get('username')
+                if field == 'tg' and username and f'@{username}' != current:
+                    row.insert(0, (_t(session, 'use_tg', u=f'@{username}'), 'edit:usetg'))
+                _send(chat_id, _t(session, f'edit_{field}', v=current), _inline([row]))
             else:
                 _send(chat_id, _t(session, {'name': 'ask_name', 'email': 'ask_email', 'tg': 'ask_tg'}[field]))
         return
@@ -558,6 +613,7 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
     if callback and callback.startswith('lang:'):
         lang = callback.split(':', 1)[1]
         if lang in TEXTS:
+            _ack(chat_id, message_id, '✅ ' + {'ru': 'Русский', 'uz': "O'zbekcha", 'en': 'English'}[lang])
             session.lang = lang
             session.data['lang_set'] = True
             remember_username()
@@ -571,7 +627,7 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         session.data.pop('edit', None)
         session.step = 'idle'
         session.save()
-        _send(chat_id, '↩️', {'remove_keyboard': True})
+        _send(chat_id, '↩️', _menu(session))
         _show_profile(session, chat_id)
         return
 
@@ -584,8 +640,10 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         else:
             phone = _normalize_phone(text)
         if not phone:
+            _react(chat_id, message_id, '🤔')
             _send(chat_id, _t(session, 'phone_bad'))
             return
+        _react(chat_id, message_id, '👌')
         session.data['phone'] = phone
         remember_username()
         session.save()
@@ -603,18 +661,21 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         kind = callback.split(':', 1)[1]
         event = Event.objects.filter(pk=session.data.get('event_id')).first()
         if kind in (Application.STARTUP, Application.GUEST) and event and not _already_applied(session, chat_id, event, kind):
+            _ack(chat_id, message_id, '✅ ' + _t(session, kind))
             session.data['type'] = kind
             _begin_questions(session, chat_id)
         return
 
     if step == 'consent':
         if callback == 'consent:yes':
+            _ack(chat_id, message_id, _t(session, 'agree'))
             _finish(session, chat_id)
         elif text:
             _send(chat_id, _t(session, 'need_consent'))
         return
 
     if step == 'link' and callback == 'skip':
+        _ack(chat_id, message_id, '⏭ ' + _t(session, 'skip'))
         session.data['link'] = ''
         session.step = 'pitch'
         session.save()
@@ -630,6 +691,7 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         return
 
     if step == 'p_name':
+        _accept(session, chat_id, message_id)
         session.data['name'] = text[:150]
         session.save()
         _saved(session, chat_id)
@@ -637,38 +699,47 @@ def _on_input(chat_id, user, text='', contact=None, callback=None):
         try:
             validate_email(text)
         except ValidationError:
+            _react(chat_id, message_id, '🤔')
             _send(chat_id, _t(session, 'email_bad'))
             return
+        _accept(session, chat_id, message_id)
         session.data['email'] = text
         session.save()
         _saved(session, chat_id)
     elif step == 'p_tg':
+        _accept(session, chat_id, message_id)
         session.data['telegram'] = text[:100] if text.startswith('@') else f'@{text[:99]}'
         session.save()
         _saved(session, chat_id)
     elif step == 'project':
+        _accept(session, chat_id, message_id)
         session.data['project'] = text[:150]
         session.step = 'link'
         session.save()
         _send(chat_id, _t(session, 'ask_link'), _inline([[(_t(session, 'skip'), 'skip')]]))
     elif step == 'link':
         if not re.match(r'^https?://\S+$', text, re.I):
+            _react(chat_id, message_id, '🤔')
             _send(chat_id, _t(session, 'link_bad'), _inline([[(_t(session, 'skip'), 'skip')]]))
             return
+        _accept(session, chat_id, message_id)
         session.data['link'] = text[:300]
         session.step = 'pitch'
         session.save()
         _send(chat_id, _t(session, 'ask_pitch'))
     elif step == 'pitch':
+        _accept(session, chat_id, message_id)
         session.data['pitch'] = text
         session.save()
         _ask_consent(session, chat_id)
     elif step == 'company':
+        _accept(session, chat_id, message_id)
         session.data['company'] = text[:150]
         session.step = 'why'
         session.save()
         _send(chat_id, _t(session, 'ask_why'))
     elif step == 'why':
+        _accept(session, chat_id, message_id)
         session.data['why'] = text
         session.save()
         _ask_consent(session, chat_id)

@@ -11,7 +11,7 @@ CONTACT = {'phone_number': '998901234567', 'user_id': 7}
 
 
 def msg(text=None, contact=None):
-    m = {'chat': {'id': 7, 'type': 'private'}, 'from': U}
+    m = {'chat': {'id': 7, 'type': 'private'}, 'from': U, 'message_id': 100}
     if text is not None:
         m['text'] = text
     if contact is not None:
@@ -21,7 +21,7 @@ def msg(text=None, contact=None):
 
 def cb(data):
     return {'callback_query': {'id': '1', 'data': data, 'from': U,
-                               'message': {'chat': {'id': 7, 'type': 'private'}}}}
+                               'message': {'message_id': 55, 'chat': {'id': 7, 'type': 'private'}}}}
 
 
 @override_settings(TELEGRAM_REGISTRATION_BOT_TOKEN='t', TELEGRAM_WEBHOOK_SECRET='s')
@@ -140,3 +140,43 @@ class BotFlowTests(TestCase):
         r = self.client.post('/tg/webhook/', '{}', content_type='application/json',
                              headers={'X-Telegram-Bot-Api-Secret-Token': 's'})
         self.assertEqual(r.status_code, 200)
+
+    def calls(self, method):
+        return [c for c in self.api.call_args_list if c.args and c.args[0] == method]
+
+    def test_reactions_thumbs_up_for_valid_and_thinking_for_invalid(self):
+        self.run_steps(msg('/start'), cb('lang:en'), msg('901234567'), msg('Bob'), msg('bad-email'), msg('b@b.co'))
+        emojis = [c.kwargs['reaction'][0]['emoji'] for c in self.calls('setMessageReaction')]
+        self.assertEqual(emojis, ['👌', '👍', '🤔', '👍'])
+
+    def test_final_registration_is_celebrated_and_choices_replace_buttons(self):
+        self.onboard()
+        self.api.reset_mock()
+        self.run_steps(cb('ev:%d' % self.event.id), cb('type:guest'), msg('Co'), msg('why'), cb('consent:yes'))
+        emojis = [c.kwargs['reaction'][0]['emoji'] for c in self.calls('setMessageReaction')]
+        self.assertEqual(emojis, ['👍', '👍', '🎉'])
+        edited = [c.kwargs['text'] for c in self.calls('editMessageText')]
+        self.assertEqual(len(edited), 2)  # the type choice and the consent button
+
+    def test_menu_buttons_work_like_inline_buttons(self):
+        self.onboard()
+        self.run_steps(msg('👤 My profile'))
+        self.assertEqual(self.step(), 'idle')
+        self.run_steps(msg('📅 Events'))
+        self.assertEqual(self.step(), 'event')
+        self.run_steps(msg('👤 Мой профиль'))  # label from another language also works
+        self.assertEqual(self.step(), 'idle')
+
+    def test_use_my_telegram_username_shortcut(self):
+        self.onboard()
+        s = BotSession.objects.get()
+        s.data['telegram'] = '@old_name'
+        s.save()
+        self.api.reset_mock()
+        self.run_steps(cb('edit:tg'))
+        buttons = [b['callback_data'] for c in self.calls('sendMessage')
+                   for row in c.kwargs['reply_markup']['inline_keyboard'] for b in row]
+        self.assertIn('edit:usetg', buttons)
+        self.run_steps(cb('edit:usetg'))
+        self.assertEqual(BotSession.objects.get().data['telegram'], '@alice')
+
